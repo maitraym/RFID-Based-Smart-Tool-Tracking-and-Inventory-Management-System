@@ -1,0 +1,24 @@
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local configuration and secrets
+config.json
+.env
+.env.*
+!.env.example
+
+# Runtime data (generated locally)
+*.db
+*.db-wal
+*.db-shm
+uploads/
+
+# IDE / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

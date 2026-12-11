@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ToolTrack Sentinel · ESP32 Live Monitoring</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">TS</div>
+        <div>
+          <div class="brand-title">ToolTrack Sentinel</div>
+          <div class="brand-subtitle">ESP32 RFID &amp; Sensor Monitor</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Main navigation">
+        <button class="nav-item active" data-view="dashboard" type="button">
+          <span class="nav-dot"></span><span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-view="tool-status" type="button">
+          <span class="nav-dot"></span><span>Tool status</span>
+        </button>
+        <button class="nav-item" data-view="transactions" type="button">
+          <span class="nav-dot"></span><span>Transaction history</span>
+        </button>
+        <button class="nav-item" data-view="add-worker" type="button">
+          <span class="nav-dot"></span><span>Add worker</span>
+        </button>
+        <button class="nav-item" data-view="assign-rfid" type="button">
+          <span class="nav-dot"></span><span>Assign RFID card</span>
+        </button>
+        <button class="nav-item" data-view="worker-directory" type="button">
+          <span class="nav-dot"></span><span>Worker directory</span>
+        </button>
+        <button class="nav-item" data-view="assignments" type="button">
+          <span class="nav-dot"></span><span>Current worker &amp; card assignments</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="esp-card">
+          <div class="esp-card-header">
+            <span class="status-indicator" id="sidebarDot"></span>
+            <span id="sidebarConnLabel">Disconnected</span>
+          </div>
+          <div class="esp-card-meta" id="sidebarConnMeta">Select USB COM or connect Wi-Fi</div>
+          <button class="btn-outline-sm" id="openSimModalBtn" type="button">Test / LAN Info</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title-wrap">
+          <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="Toggle menu">&#9776;</button>
+          <div>
+            <h1 class="page-heading" id="pageHeading">Dashboard</h1>
+            <p class="page-subheading" id="pageSubheading">Real-time USB Serial &amp; Wi-Fi ESP32 telemetry, 10-slot tool status, and RFID access control</p>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="conn-pill" id="freshnessPill">
+            <span class="conn-dot"></span>
+            <span id="freshnessText">Disconnected</span>
+          </div>
+          <button class="btn-soft-teal" id="quickSimBtn" type="button">Simulate Tap</button>
+          <button class="btn-primary-sm" id="quickAddWorkerBtn" type="button">+ Add worker</button>
+        </div>
+      </header>
+
+      <div id="warningBanner" class="alert-banner hidden">
+        <div>
+          <strong id="warningTitle">Communication Warning:</strong>
+          <span id="warningMessage"></span>
+        </div>
+      </div>
+
+      <div id="unknownCardBanner" class="alert-banner hidden">
+        <div>
+          <strong>Unregistered RFID Card Scanned:</strong>
+          <span class="mono" id="unknownCardUid"></span>
+          <span class="muted" id="unknownCardTime"></span>
+        </div>
+        <button class="btn-primary-sm" id="assignUnknownCardBtn" type="button">Assign RFID Card</button>
+      </div>
+
+      <div id="activeSessionBanner" class="session-banner hidden">
+        <div class="session-info">
+          <span class="pill pill-green">CABINET UNLOCKED · RELAY ON</span>
+          <div>
+            <strong id="sessionWorkerName">Worker</strong>
+            <span class="muted" id="sessionWorkerMeta"></span>
+          </div>
+        </div>
+        <div class="session-controls">
+          <span class="countdown-badge" id="sessionCountdown">120s left</span>
+          <button class="btn-soft-rose" id="endSessionBtn" type="button">End Session</button>
+        </div>
+      </div>
+
+      <main class="content">
+        <!-- VIEW: DASHBOARD -->
+        <section id="view-dashboard" class="view active">
+          <!-- Connection & Telemetry Bar -->
+          <div class="card">
+            <div class="card-header-row" style="margin-bottom:12px">
+              <div>
+                <h2 class="card-title">ESP32 Connection Manager (USB COM &amp; Wi-Fi)</h2>
+                <p class="card-meta" id="lastRxMeta">Last telemetry received: Not yet</p>
+              </div>
+              <div class="card-controls">
+                <span class="pill pill-slate" id="serialStatePill">USB: Disconnected</span>
+                <span class="pill pill-slate" id="wifiStatePill">Wi-Fi: Standby</span>
+                <button class="btn-outline-sm" id="toggleLogsBtn" type="button">Packet &amp; Debug Logs</button>
+              </div>
+            </div>
+
+            <div class="conn-grid">
+              <div class="conn-panel">
+                <div class="conn-panel-head">
+                  <span class="conn-panel-title">USB Serial COM Port (Single Owner)</span>
+                  <span class="muted mono" id="packetCounters">Valid: 0 · Invalid: 0 · Corrupted: 0</span>
+                </div>
+                <div class="conn-controls-row">
+                  <select class="select-input" id="comPortSelect" style="flex:1;min-width:190px">
+                    <option value="AUTO">Auto-detect ESP32 COM Port</option>
+                  </select>
+                  <select class="select-input" id="baudSelect" aria-label="Baud rate">
+                    <option value="9600">9600 baud</option>
+                    <option value="57600">57600 baud</option>
+                    <option value="115200" selected>115200 baud</option>
+                    <option value="230400">230400 baud</option>
+                    <option value="460800">460800 baud</option>
+                    <option value="921600">921600 baud</option>
+                  </select>
+                  <button class="btn-outline-sm" id="refreshPortsBtn" type="button">Refresh</button>
+                  <button class="btn-primary-sm" id="connectComBtn" type="button">Connect USB</button>
+                  <button class="btn-soft-rose hidden" id="disconnectComBtn" type="button">Disconnect</button>
+                </div>
+                <div class="conn-meta-row">
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="autoReconnectChk" checked />
+                    <span>Auto-reconnect on USB disconnect</span>
+                  </label>
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="cfgWifiOverUsbChk" />
+                    <span>Send Wi-Fi server URL over USB on connect</span>
+                  </label>
+                </div>
+                <div class="port-hint muted" id="portDetectionHint">Detecting COM adapters...</div>
+              </div>
+
+              <div class="conn-panel">
+                <div class="conn-panel-head">
+                  <span class="conn-panel-title">Wi-Fi Telemetry &amp; Hardware Health</span>
+                  <span class="muted mono" id="hwChipSummary">Heap: — · RFID: —</span>
+                </div>
+                <div class="wifi-stats-grid" id="wifiStatsGrid"></div>
+              </div>
+            </div>
+
+            <div id="logsDrawer" class="logs-drawer hidden">
+              <div class="split-grid">
+                <div>
+                  <div class="log-box-title">Structured Telemetry Events (JSONL / Wi-Fi)</div>
+                  <div class="log-box mono" id="telemetryLogBox">No telemetry packets yet.</div>
+                </div>
+                <div>
+                  <div class="log-box-title">Separated Firmware Debug Output</div>
+                  <div class="log-box mono" id="debugLogBox">No debug messages yet.</div>
+                </div>
+              </div>
+              <div class="conn-controls-row" style="margin-top:10px">
+                <input type="text" class="mono" id="usbCmdInput" style="flex:1" placeholder="Send USB Serial command (e.g. END_SESSION, SET_API http://...)" />
+                <button class="btn-soft-teal" id="sendUsbCmdBtn" type="button">Send USB Command</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI Cards -->
+          <div class="kpi-grid" id="kpiGrid"></div>
+
+          <!-- Historical Charts -->
+          <div class="split-grid">
+            <div class="card">
+              <div class="card-header-row" style="margin-bottom:10px">
+                <div>
+                  <h2 class="card-title">Tool Availability Trend (%)</h2>
+                  <p class="card-meta" id="availChartMeta">Real-time bounded history across all 10 slots</p>
+                </div>
+                <span class="pill pill-green" id="availCurrentBadge">60.0%</span>
+              </div>
+              <div class="chart-wrap" id="availChartWrap"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row" style="margin-bottom:10px">
+                <div>
+                  <h2 class="card-title">ESP32 Free Heap (KB) &amp; Wi-Fi RSSI (dBm)</h2>
+                  <p class="card-meta" id="healthChartMeta">System memory stability &amp; wireless signal</p>
+                </div>
+                <span class="pill pill-blue" id="heapCurrentBadge">— KB</span>
+              </div>
+              <div class="chart-wrap" id="healthChartWrap"></div>
+            </div>
+          </div>
+
+          <!-- Current availability 10 sensor slots -->
+          <div class="card">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">Current availability · 10 sensor slots</h2>
+                <p class="card-meta" id="dashRefreshMeta">Status refreshed —</p>
+                <p class="card-meta" id="dashCommMeta">Last communication: Waiting for telemetry</p>
+              </div>
+              <div class="card-controls">
+                <input type="search" class="search-input" id="dashAvailabilitySearch" placeholder="Search tools or workers.." />
+                <button class="btn-outline-sm" data-jump="tool-status" type="button">Open Tool status</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>TOOL</th>
+                    <th>TOOL CODE</th>
+                    <th>SLOT</th>
+                    <th>GPIO</th>
+                    <th>REED SENSOR</th>
+                    <th>PHYSICAL AVAILABILITY</th>
+                    <th>LAST HANDLED BY</th>
+                    <th>LAST MOVEMENT</th>
+                    <th>LAST SENSOR UPDATE</th>
+                  </tr>
+                </thead>
+                <tbody id="dashAvailabilityBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="split-grid">
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Current worker and card assignments</h2>
+                  <p class="card-meta">Active RFID badges authorized to unlock cabinet</p>
+                </div>
+                <button class="btn-outline-sm" data-jump="assignments" type="button">Manage all</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>WORKER NAME</th>
+                      <th>EMP CODE</th>
+                      <th>RFID CARD</th>
+                      <th>STATUS</th>
+                      <th>ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dashAssignmentsBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Recent transaction history</h2>
+                  <p class="card-meta">Latest tool movements &amp; RFID scans</p>
+                </div>
+                <button class="btn-outline-sm" data-jump="transactions" type="button">Full history</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>TIME</th>
+                      <th>EVENT</th>
+                      <th>TOOL / SLOT</th>
+                      <th>WORKER</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dashRecentTxBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: TOOL STATUS -->
+        <section id="view-tool-status" class="view">
+          <div class="card">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">Current availability · 10 sensor slots</h2>
+                <p class="card-meta" id="toolStatusRefreshMeta">Status refreshed —</p>
+                <p class="card-meta" id="toolStatusCommMeta">Last communication: —</p>
+              </div>
+              <div class="card-controls">
+                <select class="select-input" id="slotFilterSelect">
+                  <option value="ALL">All slots (10)</option>
+                  <option value="PRESENT">Present only</option>
+                  <option value="REMOVED">Removed only</option>
+                </select>
+                <input type="search" class="search-input" id="availabilitySearch" placeholder="Search tools or workers.." />
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>TOOL</th>
+                    <th>TOOL CODE</th>
+                    <th>SLOT</th>
+                    <th>GPIO</th>
+                    <th>REED SENSOR</th>
+                    <th>PHYSICAL AVAILABILITY</th>
+                    <th>LAST HANDLED BY</th>
+                    <th>LAST MOVEMENT</th>
+                    <th>LAST SENSOR UPDATE</th>
+                    <th>SIMULATE</th>
+                  </tr>
+                </thead>
+                <tbody id="availabilityBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">Tool inventory</h2>
+                <p class="card-meta">Registered tools and their assigned slots</p>
+              </div>
+              <div class="card-controls">
+                <input type="search" class="search-input" id="inventorySearch" placeholder="Search tools..." />
+                <button class="btn-primary-sm" id="assignSlotBtn" type="button">+ Assign tool to slot</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>PHOTO</th>
+                    <th>TOOL</th>
+                    <th>TOOL CODE</th>
+                    <th>SLOT</th>
+                    <th>GPIO</th>
+                    <th>STATUS</th>
+                    <th>ACTION</th>
+                  </tr>
+                </thead>
+                <tbody id="inventoryBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: TRANSACTION HISTORY -->
+        <section id="view-transactions" class="view">
+          <div class="card">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">Transaction history</h2>
+                <p class="card-meta">Complete log of tool removals, returns, RFID scans, and card assignments</p>
+              </div>
+              <div class="card-controls">
+                <select class="select-input" id="txEventFilter">
+                  <option value="ALL">All events</option>
+                  <option value="TOOL_REMOVED">Tool removed</option>
+                  <option value="TOOL_RETURNED">Tool returned</option>
+                  <option value="ACCESS_GRANTED">Access granted</option>
+                  <option value="ACCESS_DENIED">Access denied</option>
+                  <option value="SESSION_ENDED">Session ended</option>
+                  <option value="CARD_ASSIGNED">Card assigned</option>
+                  <option value="TOOL_UPDATED">Tool updated</option>
+                </select>
+                <input type="search" class="search-input" id="txSearch" placeholder="Search worker, tool, code, RFID..." />
+                <a class="btn-outline-sm" id="exportCsvLink" href="/api/transactions/export.csv">Export CSV</a>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>TIMESTAMP</th>
+                    <th>EVENT</th>
+                    <th>TOOL / SLOT</th>
+                    <th>WORKER</th>
+                    <th>EMP CODE</th>
+                    <th>RFID CARD</th>
+                    <th>SOURCE</th>
+                    <th>DETAILS</th>
+                  </tr>
+                </thead>
+                <tbody id="transactionsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: ADD WORKER -->
+        <section id="view-add-worker" class="view">
+          <div class="split-grid form-split">
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Add worker</h2>
+                  <p class="card-meta">Create a worker profile and optionally assign an RFID card</p>
+                </div>
+              </div>
+              <form id="addWorkerForm" class="form-grid">
+                <div class="form-field">
+                  <label for="wName">Worker Full Name *</label>
+                  <input id="wName" type="text" required placeholder="e.g. Kiran Deshmukh" />
+                </div>
+                <div class="form-field">
+                  <label for="wCode">Employee Code</label>
+                  <input id="wCode" type="text" placeholder="Auto-generated if empty" />
+                </div>
+                <div class="form-field">
+                  <label for="wDept">Department</label>
+                  <input id="wDept" type="text" value="Maintenance" />
+                </div>
+                <div class="form-field">
+                  <label for="wRole">Role</label>
+                  <input id="wRole" type="text" value="Technician" />
+                </div>
+                <div class="form-field">
+                  <label for="wPhone">Phone</label>
+                  <input id="wPhone" type="text" placeholder="+91 ..." />
+                </div>
+                <div class="form-field">
+                  <label for="wStatus">Status</label>
+                  <select id="wStatus">
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                    <option value="Suspended">Suspended</option>
+                  </select>
+                </div>
+                <div class="form-field form-span-2">
+                  <label for="wCardUid">Optional RFID Card UID</label>
+                  <div class="input-with-btn">
+                    <input id="wCardUid" class="mono" type="text" placeholder="e.g. A1B2C3D4" />
+                    <button class="btn-outline-sm hidden" id="useUnknownForWorkerBtn" type="button">Use Last Scanned</button>
+                  </div>
+                </div>
+                <div class="form-actions form-span-2">
+                  <button class="btn-primary-md" type="submit">Create Worker</button>
+                  <span class="form-feedback" id="addWorkerFeedback"></span>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Recent workers</h2>
+                  <p class="card-meta">Latest worker profiles</p>
+                </div>
+                <button class="btn-outline-sm" data-jump="worker-directory" type="button">View directory</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>WORKER NAME</th>
+                      <th>EMP CODE</th>
+                      <th>RFID CARD</th>
+                      <th>STATUS</th>
+                    </tr>
+                  </thead>
+                  <tbody id="recentWorkersBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: ASSIGN RFID CARD -->
+        <section id="view-assign-rfid" class="view">
+          <div class="split-grid form-split">
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Assign RFID card</h2>
+                  <p class="card-meta">Bind or reassign an RC522 tag UID to a worker</p>
+                </div>
+              </div>
+              <form id="assignCardForm" class="form-grid">
+                <div class="form-field form-span-2">
+                  <label for="assignWorkerSelect">Select Worker *</label>
+                  <select id="assignWorkerSelect" required></select>
+                </div>
+                <div class="form-field form-span-2">
+                  <label for="assignCardUid">RFID Card UID *</label>
+                  <div class="input-with-btn">
+                    <input id="assignCardUid" class="mono" type="text" required placeholder="e.g. C5CCC7D6" />
+                    <button class="btn-outline-sm hidden" id="useUnknownForAssignBtn" type="button">Use Last Scanned</button>
+                  </div>
+                </div>
+                <div class="form-field">
+                  <label for="assignCardLabel">Card Label</label>
+                  <input id="assignCardLabel" type="text" value="Primary RFID Tag" />
+                </div>
+                <div class="form-field">
+                  <label for="assignCardStatus">Status</label>
+                  <select id="assignCardStatus">
+                    <option value="Active">Active</option>
+                    <option value="Revoked">Revoked</option>
+                    <option value="Lost">Lost</option>
+                  </select>
+                </div>
+                <div class="form-actions form-span-2">
+                  <button class="btn-primary-md" type="submit">Assign RFID Card</button>
+                  <span class="form-feedback" id="assignCardFeedback"></span>
+                </div>
+              </form>
+            </div>
+
+            <div class="card">
+              <div class="card-header-row">
+                <div>
+                  <h2 class="card-title">Unassigned workers &amp; quick test</h2>
+                  <p class="card-meta">Workers without a card, plus assigned card tap simulator</p>
+                </div>
+              </div>
+              <div class="quick-tag-box">
+                <div class="quick-tag-title">Registered Cards (Click to Simulate Scan)</div>
+                <div class="quick-tag-pills" id="quickSimCardPills"></div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>WORKER NAME</th>
+                      <th>EMP CODE</th>
+                      <th>STATUS</th>
+                      <th>ACTION</th>
+                    </tr>
+                  </thead>
+                  <tbody id="unassignedWorkersBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">Current worker and card assignments</h2>
+                <p class="card-meta">All active and revoked RFID card bindings</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>WORKER NAME</th>
+                    <th>EMPLOYEE CODE</th>
+                    <th>RFID CARD UID</th>
+                    <th>LABEL</th>
+                    <th>CARD STATUS</th>
+                    <th>WORKER STATUS</th>
+                    <th>ASSIGNED AT</th>
+                    <th>ACTION</th>
+                  </tr>
+                </thead>
+                <tbody id="assignViewAssignmentsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: WORKER DIRECTORY -->
+        <section id="view-worker-directory" class="view">
+          <div class="card">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">Worker directory</h2>
+                <p class="card-meta">Registered workers, employee codes, statuses, and assigned RFID cards</p>
+              </div>
+              <div class="card-controls">
+                <select class="select-input" id="workerStatusFilter">
+                  <option value="ALL">All statuses</option>
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
+                  <option value="Suspended">Suspended</option>
+                </select>
+                <input type="search" class="search-input" id="workerSearch" placeholder="Search name, emp code, card..." />
+                <button class="btn-primary-sm" data-jump="add-worker" type="button">+ Add worker</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>WORKER NAME</th>
+                    <th>EMPLOYEE CODE</th>
+                    <th>DEPARTMENT / ROLE</th>
+                    <th>RFID CARD(S)</th>
+                    <th>STATUS</th>
+                    <th>LAST ACCESS</th>
+                    <th>ACTION</th>
+                  </tr>
+                </thead>
+                <tbody id="workerDirectoryBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: CURRENT WORKER AND CARD ASSIGNMENTS -->
+        <section id="view-assignments" class="view">
+          <div class="card">
+            <div class="card-header-row">
+              <div>
+                <h2 class="card-title">Current worker and card assignments</h2>
+                <p class="card-meta">Live worker-to-RFID badge mappings</p>
+              </div>
+              <div class="card-controls">
+                <input type="search" class="search-input" id="assignmentSearch" placeholder="Search worker, emp code, card UID..." />
+                <button class="btn-primary-sm" data-jump="assign-rfid" type="button">+ Assign RFID card</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>WORKER NAME</th>
+                    <th>EMPLOYEE CODE</th>
+                    <th>RFID CARD UID</th>
+                    <th>LABEL</th>
+                    <th>STATUS</th>
+                    <th>LAST USED</th>
+                    <th>ACTION</th>
+                  </tr>
+                </thead>
+                <tbody id="assignmentsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT / ASSIGN TOOL -->
+  <div id="toolModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="toolModalTitle">Edit Tool Slot</h3>
+        <button class="modal-close" data-close-modal="toolModal" type="button">&times;</button>
+      </div>
+      <form id="toolModalForm" class="form-grid">
+        <div class="form-field">
+          <label for="mSlotNumber">Slot</label>
+          <select id="mSlotNumber"></select>
+        </div>
+        <div class="form-field">
+          <label for="mGpioPin">GPIO Pin</label>
+          <select id="mGpioPin"></select>
+        </div>
+        <div class="form-field">
+          <label for="mToolName">Tool Name *</label>
+          <input id="mToolName" type="text" required />
+        </div>
+        <div class="form-field">
+          <label for="mToolCode">Tool Code</label>
+          <input id="mToolCode" type="text" placeholder="e.g. 005" />
+        </div>
+        <div class="form-field form-span-2">
+          <label for="mToolStatus">Status</label>
+          <select id="mToolStatus">
+            <option value="Active">Active</option>
+            <option value="Maintenance">Maintenance</option>
+            <option value="Inactive">Inactive</option>
+          </select>
+        </div>
+        <div class="form-actions form-span-2">
+          <button class="btn-primary-md" type="submit">Save Slot</button>
+          <button class="btn-outline-sm" data-close-modal="toolModal" type="button">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: TOOL PHOTO -->
+  <div id="photoModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="photoModalTitle">Tool Photo</h3>
+        <button class="modal-close" data-close-modal="photoModal" type="button">&times;</button>
+      </div>
+      <div class="photo-modal-body">
+        <div id="photoPreviewWrap" class="photo-preview-wrap">
+          <span class="muted">No photo uploaded yet</span>
+        </div>
+        <input id="photoFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" />
+        <div class="form-actions">
+          <button class="btn-primary-md" id="uploadPhotoBtn" type="button">Upload Photo</button>
+          <button class="btn-outline-sm" data-close-modal="photoModal" type="button">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: EDIT WORKER -->
+  <div id="workerModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Edit Worker</h3>
+        <button class="modal-close" data-close-modal="workerModal" type="button">&times;</button>
+      </div>
+      <form id="workerModalForm" class="form-grid">
+        <input type="hidden" id="ewId" />
+        <div class="form-field">
+          <label for="ewName">Full Name *</label>
+          <input id="ewName" type="text" required />
+        </div>
+        <div class="form-field">
+          <label for="ewCode">Employee Code *</label>
+          <input id="ewCode" type="text" required />
+        </div>
+        <div class="form-field">
+          <label for="ewDept">Department</label>
+          <input id="ewDept" type="text" />
+        </div>
+        <div class="form-field">
+          <label for="ewRole">Role</label>
+          <input id="ewRole" type="text" />
+        </div>
+        <div class="form-field">
+          <label for="ewPhone">Phone</label>
+          <input id="ewPhone" type="text" />
+        </div>
+        <div class="form-field">
+          <label for="ewStatus">Status</label>
+          <select id="ewStatus">
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+            <option value="Suspended">Suspended</option>
+          </select>
+        </div>
+        <div class="form-actions form-span-2">
+          <button class="btn-primary-md" type="submit">Save Worker</button>
+          <button class="btn-outline-sm" data-close-modal="workerModal" type="button">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: SIMULATOR & LAN ACCESS -->
+  <div id="simModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h3>LAN Dashboard URLs &amp; RFID Simulator</h3>
+        <button class="modal-close" data-close-modal="simModal" type="button">&times;</button>
+      </div>
+      <div class="modal-stack">
+        <div class="info-box" id="lanInfoBox"></div>
+        <div class="sim-box">
+          <h4>Simulate RFID Card Scan</h4>
+          <div class="input-with-btn">
+            <input id="simCardInput" class="mono" type="text" value="C5CCC7D6" placeholder="RFID UID e.g. C5CCC7D6" />
+            <button class="btn-primary-sm" id="simScanBtn" type="button">Simulate Scan</button>
+          </div>
+          <div class="quick-tag-pills" style="margin-top:10px" id="modalQuickCards"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
